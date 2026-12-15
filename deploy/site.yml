@@ -1,0 +1,21 @@
+- name: Deploy personal finance
+  hosts: finance
+  gather_facts: false
+  tasks:
+    - name: Run the verified image by digest
+      community.docker.docker_container:
+        name: personal-finance
+        image: "{{ lookup('env', 'DEPLOY_IMAGE') }}"
+        state: started
+        pull: missing
+        restart_policy: unless-stopped
+        published_ports:
+          - "8080:8080"
+    - name: Check the published port and balance calculation
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/balance/1000/249.90
+        return_content: true
+      register: probe
+      until: probe.status == 200 and probe.content == '750.10'
+      retries: 15
+      delay: 2

@@ -1,0 +1,53 @@
+name: Container
+on:
+  workflow_call:
+    outputs:
+      reference:
+        value: ${{ jobs.container.outputs.reference }}
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    outputs:
+      reference: ${{ steps.publish.outputs.reference }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: |
+          echo "repo=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build and start
+        env:
+          IMAGE: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker build --tag "$IMAGE" .
+          docker run -d --name finance -p 127.0.0.1:8080:8080 "$IMAGE"
+      - name: Check HTTP scenarios
+        run: python3 tests/e2e.py 2>&1 | tee e2e.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: http-e2e
+          path: e2e.txt
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: publish
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.tag.outputs.tag }}
+          REPO: ${{ steps.tag.outputs.repo }}
+        run: |
+          docker push "$IMAGE"
+          docker rm -f finance
+          docker image rm "$IMAGE"
+          docker pull "$IMAGE"
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          [[ "$ref" == "$REPO"@sha256:* ]]
+          docker run -d --name published -p 127.0.0.1:8080:8080 "$ref"
+          python3 tests/e2e.py
+          echo "reference=$ref" >> "$GITHUB_OUTPUT"
+          echo "Published and tested: \`$IMAGE\` (\`$ref\`)" >> "$GITHUB_STEP_SUMMARY"

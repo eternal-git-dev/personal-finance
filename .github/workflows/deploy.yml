@@ -1,0 +1,40 @@
+name: Deploy release
+on:
+  workflow_call:
+    inputs:
+      image:
+        type: string
+        required: true
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: personal-finance-production
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_IMAGE: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pipx install ansible-core
+          ansible-galaxy collection install community.docker:4.8.1
+      - name: Configure SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST_KEYS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          printf '%s\n' "$HOST_KEYS" > ~/.ssh/known_hosts
+      - name: Deploy and repeat to check idempotence
+        shell: bash
+        run: |
+          cmd=(ansible-playbook -i deploy/inventory.yml --private-key ~/.ssh/deploy deploy/site.yml)
+          "${cmd[@]}"
+          "${cmd[@]}" | tee "$RUNNER_TEMP/second-run.log"
+          grep -Eq '^finance +:.*changed=0 +unreachable=0 +failed=0' "$RUNNER_TEMP/second-run.log"
+          echo 'HTTP 200, balance 750.10. Second run: changed=0.' >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: rm -f ~/.ssh/deploy

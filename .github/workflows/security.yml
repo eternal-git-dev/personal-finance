@@ -1,0 +1,51 @@
+name: Security checks
+on: workflow_call
+jobs:
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan application source
+        run: |
+          docker run --rm -v "$PWD:/src" semgrep/semgrep:latest \
+            semgrep scan --config p/java --error --json src/main/java > sast.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sast
+          path: sast.json
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: json
+          output: dependencies.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependencies
+          path: dependencies.json
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan commit history with redaction
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/repo zricethezav/gitleaks:v8.24.2 \
+            git . --redact=100 --report-format json --report-path /repo/secrets.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: secret-scan
+          path: secrets.json
