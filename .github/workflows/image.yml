@@ -19,7 +19,7 @@ jobs:
         env:
           IMAGE: ${{ steps.tag.outputs.tag }}
         run: |
-          docker build --tag "$IMAGE" .
+          docker build --platform linux/amd64 --provenance=false --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --tag "$IMAGE" .
           docker run -d --name finance -p 127.0.0.1:8080:8080 "$IMAGE"
       - name: Check HTTP scenarios
         run: python3 tests/e2e.py 2>&1 | tee e2e.txt
@@ -41,7 +41,7 @@ jobs:
           IMAGE: ${{ steps.tag.outputs.tag }}
           REPO: ${{ steps.tag.outputs.repo }}
         run: |
-          docker push "$IMAGE"
+          docker push --platform linux/amd64 "$IMAGE"
           docker rm -f finance
           docker image rm "$IMAGE"
           docker pull "$IMAGE"
