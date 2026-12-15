@@ -5,20 +5,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Scan application source
-        run: |
-          docker run --rm -v "$PWD:/src" semgrep/semgrep:latest \
-            semgrep scan --config p/java --error --json src/main/java > sast.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Scan Java bytecode with Find Security Bugs
+        run: sh mvnw -B -ntp compile spotbugs:check
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sast
-          path: sast.json
+          path: target/spotbugsXml.xml
   dependencies:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: aquasecurity/trivy-action@0.33.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
